@@ -13,6 +13,9 @@ imagePullSecrets:
 readGateway:
   replicas: 2
   port: 8080
+  # Comma-separated MXIDs or @*:server wildcards allowed to auto-provision an agent by inviting
+  # its virtual user (@_corrier_<component>:<server>). Empty = auto-provisioning disabled.
+  allowedInviters: ""
 
 writeGateway:
   replicas: 2

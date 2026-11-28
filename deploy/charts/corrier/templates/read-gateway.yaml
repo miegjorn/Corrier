@@ -37,6 +37,11 @@ spec:
               value: {{ .Values.matrix.homeserver | quote }}
             - name: KROKI_URL
               value: {{ .Values.kroki.url | quote }}
+            # Auto-provisioning on invite (#9). Empty allow-list = disabled (deny by default).
+            - name: CORRIER_ALLOWED_INVITERS
+              value: {{ .Values.readGateway.allowedInviters | default "" | quote }}
+            - name: CORRIER_COMPONENTS
+              value: {{ .Values.writeGateway.components | quote }}
             - name: CORRIER_HS_TOKEN
               valueFrom:
                 secretKeyRef:
