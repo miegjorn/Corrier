@@ -147,4 +147,82 @@ mod tests {
         // computation registration::virtual_user_id already covers.
         assert_eq!(virtual_user_id("guilhem"), "@_corrier_guilhem:occitane.guilhem");
     }
+
+    /// Minimal one-shot-per-connection HTTP mock: answers each request with the next
+    /// canned `(status, body)` (repeating the last), and records each request line.
+    async fn mock_homeserver(
+        responses: Vec<(u16, &'static str)>,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen_task = seen.clone();
+        tokio::spawn(async move {
+            let mut n = 0usize;
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(k) => buf.extend_from_slice(&chunk[..k]),
+                    }
+                }
+                let text = String::from_utf8_lossy(&buf).to_string();
+                seen_task.lock().unwrap().push(text.lines().next().unwrap_or("").to_string());
+                let (status, body) = responses[n.min(responses.len() - 1)];
+                n += 1;
+                let resp = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        (url, seen)
+    }
+
+    fn adapter(homeserver: String) -> MatrixAdapter {
+        MatrixAdapter { homeserver, as_token: "as-tok".into(), kroki_url: "http://kroki.invalid".into() }
+    }
+
+    #[tokio::test]
+    async fn ensure_registered_treats_user_in_use_as_success() {
+        let (url, _) = mock_homeserver(vec![(400, r#"{"errcode":"M_USER_IN_USE"}"#)]).await;
+        assert!(adapter(url).ensure_registered("guilhem").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn ensure_registered_fails_on_other_errors() {
+        let (url, _) = mock_homeserver(vec![(403, r#"{"errcode":"M_FORBIDDEN"}"#)]).await;
+        let err = adapter(url).ensure_registered("guilhem").await.unwrap_err();
+        assert!(err.to_string().contains("register"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn join_conversation_registers_then_joins() {
+        let (url, seen) = mock_homeserver(vec![(200, "{}")]).await;
+        adapter(url).join_conversation("guilhem", "!room:hs").await.unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen[0].contains("/register"), "{seen:?}");
+        assert!(seen[1].contains("/join/%21room%3Ahs"), "{seen:?}");
+    }
+
+    #[tokio::test]
+    async fn join_conversation_surfaces_join_failure() {
+        let (url, _) = mock_homeserver(vec![(200, "{}"), (403, r#"{"errcode":"M_FORBIDDEN"}"#)]).await;
+        let err = adapter(url).join_conversation("guilhem", "!room:hs").await.unwrap_err();
+        assert!(err.to_string().contains("join"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn provision_identity_reports_virtual_user_handle() {
+        let (url, _) = mock_homeserver(vec![(200, "{}")]).await;
+        let id = adapter(url).provision_identity("guilhem").await.unwrap();
+        assert_eq!(id.protocol_handle, "@_corrier_guilhem:occitane.guilhem");
+    }
 }
