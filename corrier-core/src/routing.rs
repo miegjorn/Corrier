@@ -39,7 +39,7 @@ fn routing_kv_url(farga_url: &str, room_id: &str) -> String {
 /// as "no agent is listening here," not a fatal condition.
 pub async fn resolve_routes(farga_url: &str, room_id: &str) -> anyhow::Result<Vec<RouteEntry>> {
     let url = routing_kv_url(farga_url, room_id);
-    let resp = reqwest::Client::new().get(&url).send().await?;
+    let resp = crate::farga_auth::authorize(reqwest::Client::new().get(&url)).send().await?;
 
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(vec![]);
@@ -61,7 +61,9 @@ pub async fn resolve_routes(farga_url: &str, room_id: &str) -> anyhow::Result<Ve
 pub async fn put_routes(farga_url: &str, room_id: &str, routes: &[RouteEntry]) -> anyhow::Result<()> {
     let url = routing_kv_url(farga_url, room_id);
     let body = serde_json::json!({ "value": routes });
-    let resp = reqwest::Client::new().put(&url).json(&body).send().await?;
+    let resp = crate::farga_auth::authorize(reqwest::Client::new().put(&url).json(&body))
+        .send()
+        .await?;
     if !resp.status().is_success() {
         anyhow::bail!("farga routing PUT {} returned {}", url, resp.status());
     }

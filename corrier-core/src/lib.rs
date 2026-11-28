@@ -1,6 +1,7 @@
 pub mod adapter;
 pub mod agent_subjects;
 pub mod chat_subjects;
+pub mod farga_auth;
 pub mod message;
 pub mod routing;
 
