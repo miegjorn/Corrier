@@ -47,6 +47,14 @@ spec:
                 secretKeyRef:
                   name: corrier-as-tokens
                   key: as_token
+            # Farga bearer (corrier-core::farga_auth). optional: pods start fine
+            # while Farga is still in FARGA_AUTH_MODE=off.
+            - name: FARGA_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: farga-write-token
+                  key: token
+                  optional: true
           readinessProbe:
             httpGet:
               path: /health
