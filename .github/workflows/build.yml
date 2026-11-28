@@ -26,6 +26,9 @@ jobs:
         with:
           rustflags: ""
 
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
       - name: Run tests
         run: cargo test --workspace
 

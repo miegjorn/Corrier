@@ -19,9 +19,7 @@ fn hs_token_validation_rejects_wrong_token() {
 
 #[test]
 fn route_entry_list_supports_fan_out_to_multiple_components() {
-    let routes = vec![
-        RouteEntry { component: "guilhem".to_string(), inbound_subject: "occitan.chat.inbound.guilhem.abc".to_string() },
-        RouteEntry { component: "caissa".to_string(), inbound_subject: "occitan.chat.inbound.caissa.abc".to_string() },
-    ];
+    let routes = [RouteEntry { component: "guilhem".to_string(), inbound_subject: "occitan.chat.inbound.guilhem.abc".to_string() },
+        RouteEntry { component: "caissa".to_string(), inbound_subject: "occitan.chat.inbound.caissa.abc".to_string() }];
     assert_eq!(routes.len(), 2);
 }
