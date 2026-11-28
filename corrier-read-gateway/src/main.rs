@@ -11,7 +11,7 @@ use axum::{
     routing::{post, put},
     Json, Router,
 };
-use corrier_core::{put_routes, publish_inbound, resolve_routes, Adapter, RouteEntry};
+use corrier_core::{add_routes, publish_inbound, resolve_routes, Adapter, RouteEntry};
 use corrier_matrix::inbound::parse_transaction_events;
 use corrier_matrix::registration::VIRTUAL_USER_PREFIX;
 use corrier_matrix::MatrixAdapter;
@@ -69,7 +69,8 @@ struct ProvisionRequest {
 /// Add one or more components to a room's routing: joins each component's
 /// virtual user into the room (so the AS actually starts receiving events
 /// for it -- Synapse only pushes transactions for rooms an AS-namespaced
-/// user is a member of) and writes the resulting route list to Farga.
+/// user is a member of) and merges the resulting routes into the room's list in Farga (existing
+/// components are kept).
 /// Replaces bootstrap_matrix.rs's invite+join job (Task 9), generalized from
 /// "9 static rooms set up once" to "any room, any component, at any time" --
 /// this is the mechanism that resolves the read gateway's own bootstrapping
@@ -95,10 +96,10 @@ async fn handle_provision(
         })
         .collect();
 
-    match put_routes(&state.farga_url, &req.room_id, &routes).await {
+    match add_routes(&state.farga_url, &req.room_id, &routes).await {
         Ok(()) => StatusCode::OK,
         Err(e) => {
-            tracing::warn!("provision: put_routes for {} failed: {}", req.room_id, e);
+            tracing::warn!("provision: add_routes for {} failed: {}", req.room_id, e);
             StatusCode::INTERNAL_SERVER_ERROR
         }
     }

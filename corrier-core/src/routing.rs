@@ -70,9 +70,62 @@ pub async fn put_routes(farga_url: &str, room_id: &str, routes: &[RouteEntry]) -
     Ok(())
 }
 
+/// Merge `new` entries into `existing`: entries for other components are kept in order,
+/// an entry for the same component is updated in place, and unseen components are appended.
+/// Never produces duplicates for a component.
+pub fn merge_routes(existing: Vec<RouteEntry>, new: &[RouteEntry]) -> Vec<RouteEntry> {
+    let mut out = existing;
+    for entry in new {
+        match out.iter_mut().find(|e| e.component == entry.component) {
+            Some(slot) => *slot = entry.clone(),
+            None => out.push(entry.clone()),
+        }
+    }
+    out
+}
+
+/// Add `new` to the room's stored routes (read-merge-write) instead of replacing them.
+/// Not atomic across replicas: two concurrent callers for the same room can lose one update.
+pub async fn add_routes(farga_url: &str, room_id: &str, new: &[RouteEntry]) -> anyhow::Result<()> {
+    let existing = resolve_routes(farga_url, room_id).await?;
+    put_routes(farga_url, room_id, &merge_routes(existing, new)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(component: &str) -> RouteEntry {
+        RouteEntry {
+            component: component.to_string(),
+            inbound_subject: format!("occitan.chat.inbound.{component}.r"),
+        }
+    }
+
+    #[test]
+    fn merge_into_empty_adds_all() {
+        assert_eq!(merge_routes(vec![], &[entry("guilhem")]), vec![entry("guilhem")]);
+    }
+
+    #[test]
+    fn merge_keeps_existing_components() {
+        let merged = merge_routes(vec![entry("guilhem")], &[entry("caissa")]);
+        assert_eq!(merged, vec![entry("guilhem"), entry("caissa")]);
+    }
+
+    #[test]
+    fn merge_does_not_duplicate_a_component() {
+        let merged = merge_routes(vec![entry("guilhem")], &[entry("guilhem")]);
+        assert_eq!(merged, vec![entry("guilhem")]);
+    }
+
+    #[test]
+    fn merge_updates_same_component_in_place() {
+        let mut updated = entry("guilhem");
+        updated.inbound_subject = "occitan.chat.inbound.guilhem.other".to_string();
+        let merged = merge_routes(vec![entry("caissa"), entry("guilhem")], &[updated.clone()]);
+        assert_eq!(merged, vec![entry("caissa"), updated]);
+    }
 
     #[test]
     fn encode_path_segment_escapes_matrix_room_id_chars() {
