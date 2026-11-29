@@ -3,6 +3,10 @@ name: Build & push
 on:
   push:
     branches: [main]
+    # The pin commit only touches this file; it is pushed with a PAT, so without this filter it would
+    # re-trigger the build and pin itself forever (the shared action's commit has no [skip ci]).
+    paths-ignore:
+      - deploy/charts/corrier/values.yaml
   pull_request:
 
 jobs:
@@ -61,51 +65,40 @@ jobs:
           docker buildx build --build-context nervi=../nervi --build-arg BIN=corrier-write-gateway --load -t ghcr.io/miegjorn/corrier:write-gateway-sha-${GITHUB_SHA::7} .
           docker push ghcr.io/miegjorn/corrier:write-gateway-sha-${GITHUB_SHA::7}
 
-  # Pins the just-built images in the chart (same convention as nervi's `pin-image-tags`):
-  # `image.tag` = sha-<short>, bot commit with [skip ci]. Never moves the pin backwards.
-  # The chart is the source of truth for the ArgoCD app; this repo does not touch the app.
+  # Pins the just-built images in the chart with Caissa's shared, ordered pin action (Caissa#163):
+  # compare-API ancestry check (never overwrites a newer or unknown pin), reset from main on each
+  # attempt, push retry. The chart (`image.tag` = sha-<short>) is the source of truth for the
+  # ArgoCD app; this repo does not touch the app.
   pin-image-tags:
     name: Pin sha image tag in deploy/charts/corrier/values.yaml
     runs-on: ubuntu-latest
     needs: [build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    # Least privilege: the default GITHUB_TOKEN is read-only. main requires a PR review, so the
-    # push below uses MIEGJORN_CI_TOKEN (as nervi/Farga/Caissa do for their bumps).
+    # Least privilege: the default GITHUB_TOKEN is read-only (enough for the compare API on this
+    # repo). main requires a PR review, so the push uses MIEGJORN_CI_TOKEN.
     permissions:
       contents: read
+    # REQUIRED (only the caller can set it): pins run one at a time and are never cancelled midway,
+    # so two merges within a minute cannot interleave their pushes.
     concurrency:
       group: pin-image-tags
       cancel-in-progress: false
     steps:
+      # This repo's own checkout: the pin is committed here, with these credentials.
       - uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
           token: ${{ secrets.MIEGJORN_CI_TOKEN }}
-      - uses: mikefarah/yq@v4
-      - name: Bump image tag
-        run: |
-          set -euo pipefail
-          export TAG="sha-${GITHUB_SHA:0:7}"
-          f=deploy/charts/corrier/values.yaml
-          # Never move the pin backwards: skip if the pinned commit is already newer than this one.
-          cur="$(yq '.image.tag' "$f" | sed 's/^sha-//')"
-          if cur_commit="$(git rev-parse --verify -q "${cur}^{commit}")" \
-             && [ "$cur_commit" != "$GITHUB_SHA" ] \
-             && git merge-base --is-ancestor "$GITHUB_SHA" "$cur_commit"; then
-            echo "pin ${cur} is newer than ${TAG}; skipping"
-            exit 0
-          fi
-          yq -i '.image.tag = env(TAG)' "$f"
-          git config user.email "ci@miegjorn.dev"
-          git config user.name "Occitan CI"
-          git add "$f"
-          if git diff --staged --quiet; then echo "no-op"; exit 0; fi
-          # [skip ci]: the token is a PAT, so this push would otherwise re-trigger CI (loop).
-          git commit -m "chore(corrier): deploy ${TAG} [skip ci]"
-          for attempt in 1 2 3; do
-            git push origin HEAD:main && exit 0
-            git pull --rebase origin main
-          done
-          echo "could not push the pin after 3 attempts" >&2
-          exit 1
+      # Caissa goes into ./caissa only to use its pin-image action from that checkout.
+      - uses: actions/checkout@v4
+        with:
+          repository: miegjorn/Caissa
+          token: ${{ secrets.MIEGJORN_CI_TOKEN }}
+          ref: main
+          path: caissa
+      - uses: ./caissa/.github/actions/pin-image
+        with:
+          values-file: deploy/charts/corrier/values.yaml
+          values-path: image.tag
+          commit-scope: corrier
+          # service-repo, sha and github-token default to this repo, this commit and github.token
