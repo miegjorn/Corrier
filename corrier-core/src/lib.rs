@@ -15,4 +15,6 @@ pub use chat_subjects::{
     publish_inbound, publish_outbound, room_short_id,
 };
 pub use message::{ChatMessage, ChatReply};
-pub use routing::{add_routes, merge_routes, put_routes, resolve_routes, RouteEntry};
+pub use routing::{
+    add_routes, merge_routes, put_routes, remove_route, resolve_routes, without_component, RouteEntry,
+};

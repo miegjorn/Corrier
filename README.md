@@ -55,6 +55,9 @@ and `write-gateway-sha-<sha>` on every push to `main`.
 
 Read gateway: `CORRIER_HS_TOKEN`, `CORRIER_AS_TOKEN`, `FARGA_URL`, `NATS_URL`,
 `MATRIX_HOMESERVER`, `KROKI_URL`, `PORT` (default 8080).
+Optional on the read gateway: `FARGA_AUTH_TOKEN` (bearer for Farga), and for auto-provisioning on invite
+`CORRIER_ALLOWED_INVITERS` (comma-separated MXIDs or `@*:server`; empty = disabled) with `CORRIER_COMPONENTS`
+(the components that may be provisioned).
 Write gateway: `CORRIER_COMPONENTS` (comma-separated), `CORRIER_AS_TOKEN`,
 `MATRIX_HOMESERVER`, `KROKI_URL`, `NATS_URL`.
 

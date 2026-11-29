@@ -84,6 +84,21 @@ pub fn merge_routes(existing: Vec<RouteEntry>, new: &[RouteEntry]) -> Vec<RouteE
     out
 }
 
+/// `existing` without any entry for `component`.
+pub fn without_component(existing: Vec<RouteEntry>, component: &str) -> Vec<RouteEntry> {
+    existing.into_iter().filter(|e| e.component != component).collect()
+}
+
+/// Remove `component`'s route from the room (read-filter-write). A no-op when absent; not atomic
+/// across replicas, like `add_routes`.
+pub async fn remove_route(farga_url: &str, room_id: &str, component: &str) -> anyhow::Result<()> {
+    let existing = resolve_routes(farga_url, room_id).await?;
+    if !existing.iter().any(|e| e.component == component) {
+        return Ok(());
+    }
+    put_routes(farga_url, room_id, &without_component(existing, component)).await
+}
+
 /// Add `new` to the room's stored routes (read-merge-write) instead of replacing them.
 /// Not atomic across replicas: two concurrent callers for the same room can lose one update.
 pub async fn add_routes(farga_url: &str, room_id: &str, new: &[RouteEntry]) -> anyhow::Result<()> {
@@ -100,6 +115,17 @@ mod tests {
             component: component.to_string(),
             inbound_subject: format!("occitan.chat.inbound.{component}.r"),
         }
+    }
+
+    #[test]
+    fn without_component_removes_only_that_component() {
+        let left = without_component(vec![entry("guilhem"), entry("caissa")], "guilhem");
+        assert_eq!(left, vec![entry("caissa")]);
+    }
+
+    #[test]
+    fn without_component_is_a_noop_when_absent() {
+        assert_eq!(without_component(vec![entry("caissa")], "guilhem"), vec![entry("caissa")]);
     }
 
     #[test]
