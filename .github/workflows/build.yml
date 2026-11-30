@@ -9,9 +9,69 @@ on:
       - deploy/charts/corrier/values.yaml
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Cancel superseded PR runs only; never a main run (it pushes images and pins the chart).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
+  # `nervi` is a Cargo path dependency (../../nervi/nervi-core), so it is checked out as a sibling
+  # of `Corrier`; hence the `Corrier` working directory. Separate clippy and test jobs so a lint
+  # failure and a test failure are visible independently (same shape as Farga's ci.yml).
+  clippy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Corrier
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Corrier
+      - uses: actions/checkout@v4
+        with:
+          repository: miegjorn/nervi
+          token: ${{ secrets.MIEGJORN_CI_TOKEN }}
+          path: nervi
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          components: clippy
+          rustflags: ""
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Corrier
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Corrier
+      - uses: actions/checkout@v4
+        with:
+          repository: miegjorn/nervi
+          token: ${{ secrets.MIEGJORN_CI_TOKEN }}
+          path: nervi
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          rustflags: ""
+      - name: cargo test
+        run: cargo test --workspace --locked
+
   build:
     runs-on: ubuntu-latest
+    needs: [clippy, test]
+    # Pushing to ghcr needs packages: write; everything else stays read-only.
+    permissions:
+      contents: read
+      packages: write
     defaults:
       run:
         working-directory: Corrier
@@ -25,16 +85,6 @@ jobs:
           repository: miegjorn/nervi
           token: ${{ secrets.MIEGJORN_CI_TOKEN }}
           path: nervi
-
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          rustflags: ""
-
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Run tests
-        run: cargo test --workspace
 
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
